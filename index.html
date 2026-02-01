@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>click to reveal</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      min-height: 100vh;
+      background: #0a0a0a;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Courier New', monospace;
+      color: #fff;
+      user-select: none;
+      overflow: hidden;
+    }
+
+    .title {
+      font-size: 1.2rem;
+      letter-spacing: 0.3em;
+      text-transform: lowercase;
+      color: #888;
+      margin-bottom: 24px;
+    }
+
+    .container {
+      position: relative;
+      cursor: pointer;
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 0 60px rgba(255, 255, 255, 0.05);
+      transition: box-shadow 0.3s ease;
+    }
+
+    .container:hover {
+      box-shadow: 0 0 80px rgba(255, 255, 255, 0.1);
+    }
+
+    .container img {
+      display: block;
+      max-height: 70vh;
+      max-width: 90vw;
+      width: auto;
+      filter: blur(var(--blur));
+      transition: filter 0.15s ease-out;
+    }
+
+    .click-burst {
+      position: absolute;
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(255,255,255,0.6) 0%, transparent 70%);
+      pointer-events: none;
+      animation: burst 0.4s ease-out forwards;
+    }
+
+    @keyframes burst {
+      0% { transform: scale(0); opacity: 1; }
+      100% { transform: scale(3); opacity: 0; }
+    }
+
+    .stats {
+      margin-top: 28px;
+      display: flex;
+      gap: 40px;
+      font-size: 0.85rem;
+      color: #555;
+    }
+
+    .stats span {
+      color: #aaa;
+    }
+
+    .progress-bar {
+      margin-top: 16px;
+      width: 300px;
+      max-width: 90vw;
+      height: 4px;
+      background: #222;
+      border-radius: 2px;
+      overflow: hidden;
+    }
+
+    .progress-bar .fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #666, #fff);
+      transition: width 0.15s ease-out;
+      border-radius: 2px;
+    }
+
+    .hint {
+      margin-top: 14px;
+      font-size: 0.75rem;
+      color: #333;
+      transition: opacity 0.5s;
+    }
+
+    .revealed .hint { opacity: 0; }
+
+    .combo-popup {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      font-size: 2rem;
+      font-weight: bold;
+      color: #fff;
+      text-shadow: 0 0 20px rgba(255,255,255,0.8);
+      pointer-events: none;
+      animation: comboFade 0.6s ease-out forwards;
+    }
+
+    @keyframes comboFade {
+      0% { transform: translate(-50%, -50%) scale(0.5); opacity: 1; }
+      100% { transform: translate(-50%, -80%) scale(1.2); opacity: 0; }
+    }
+
+    .reset-btn {
+      margin-top: 20px;
+      padding: 8px 24px;
+      background: none;
+      border: 1px solid #333;
+      color: #555;
+      font-family: 'Courier New', monospace;
+      font-size: 0.8rem;
+      cursor: pointer;
+      border-radius: 4px;
+      transition: all 0.2s;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .reset-btn.visible {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .reset-btn:hover {
+      border-color: #666;
+      color: #aaa;
+    }
+  </style>
+</head>
+<body>
+  <div class="title">click to reveal</div>
+
+  <div class="container" id="container">
+    <img src="me.png" alt="mystery" id="photo" style="--blur: 30px;">
+  </div>
+
+  <div class="progress-bar">
+    <div class="fill" id="progressFill"></div>
+  </div>
+
+  <div class="stats">
+    <div>clicks: <span id="clickCount">0</span></div>
+    <div>speed: <span id="cps">0</span>/s</div>
+    <div>blur: <span id="blurLevel">100</span>%</div>
+  </div>
+
+  <div class="hint" id="hint">click fast to unblur the image</div>
+
+  <button class="reset-btn" id="resetBtn">reset</button>
+
+  <script>
+    const container = document.getElementById('container');
+    const photo = document.getElementById('photo');
+    const progressFill = document.getElementById('progressFill');
+    const clickCountEl = document.getElementById('clickCount');
+    const cpsEl = document.getElementById('cps');
+    const blurLevelEl = document.getElementById('blurLevel');
+    const hintEl = document.getElementById('hint');
+    const resetBtn = document.getElementById('resetBtn');
+
+    const MAX_BLUR = 30;
+    let blur = MAX_BLUR;
+    let clicks = 0;
+    let clickTimestamps = [];
+    let comboCount = 0;
+    let lastClickTime = 0;
+
+    function getCPS() {
+      const now = Date.now();
+      // keep only clicks from the last 1 second
+      clickTimestamps = clickTimestamps.filter(t => now - t < 1000);
+      return clickTimestamps.length;
+    }
+
+    function getBlurReduction() {
+      const cps = getCPS();
+      // base reduction + bonus for speed
+      // slow clicks (1-2 cps): ~0.3px reduction
+      // medium clicks (3-6 cps): ~0.6-1.2px reduction
+      // fast clicks (7+ cps): ~1.5-3px reduction
+      if (cps <= 2) return 0.3;
+      if (cps <= 4) return 0.6;
+      if (cps <= 6) return 1.0;
+      if (cps <= 9) return 1.8;
+      return 2.5;
+    }
+
+    function spawnBurst(x, y) {
+      const burst = document.createElement('div');
+      burst.className = 'click-burst';
+      burst.style.left = (x - 20) + 'px';
+      burst.style.top = (y - 20) + 'px';
+      container.appendChild(burst);
+      setTimeout(() => burst.remove(), 400);
+    }
+
+    function showCombo(count) {
+      const popup = document.createElement('div');
+      popup.className = 'combo-popup';
+      popup.textContent = `x${count}`;
+      container.appendChild(popup);
+      setTimeout(() => popup.remove(), 600);
+    }
+
+    function update() {
+      const blurPercent = Math.round((blur / MAX_BLUR) * 100);
+      photo.style.setProperty('--blur', blur.toFixed(1) + 'px');
+      progressFill.style.width = (100 - blurPercent) + '%';
+      clickCountEl.textContent = clicks;
+      cpsEl.textContent = getCPS();
+      blurLevelEl.textContent = blurPercent;
+
+      if (blur <= 0) {
+        resetBtn.classList.add('visible');
+        document.body.classList.add('revealed');
+      }
+    }
+
+    container.addEventListener('click', (e) => {
+      if (blur <= 0) return;
+
+      const now = Date.now();
+      clicks++;
+      clickTimestamps.push(now);
+
+      // combo tracking
+      if (now - lastClickTime < 300) {
+        comboCount++;
+        if (comboCount % 5 === 0 && comboCount > 0) {
+          showCombo(comboCount);
+        }
+      } else {
+        comboCount = 1;
+      }
+      lastClickTime = now;
+
+      // reduce blur based on click speed
+      const reduction = getBlurReduction();
+      blur = Math.max(0, blur - reduction);
+
+      // visual burst effect
+      const rect = container.getBoundingClientRect();
+      spawnBurst(e.clientX - rect.left, e.clientY - rect.top);
+
+      update();
+    });
+
+    // update CPS display even when not clicking
+    setInterval(() => {
+      cpsEl.textContent = getCPS();
+    }, 200);
+
+    resetBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      blur = MAX_BLUR;
+      clicks = 0;
+      clickTimestamps = [];
+      comboCount = 0;
+      lastClickTime = 0;
+      resetBtn.classList.remove('visible');
+      document.body.classList.remove('revealed');
+      update();
+    });
+
+    update();
+  </script>
+</body>
+</html>
